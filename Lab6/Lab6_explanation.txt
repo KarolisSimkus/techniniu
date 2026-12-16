@@ -1,0 +1,219 @@
+LABORATORY 6 - Investigation of arithmetic instructions
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study the arithmetic instructions addlw, sublw, addwf, subwf and the use of
+binary and hexadecimal numbers. Make programs that add and subtract numbers
+and show the result on the port B LEDs.
+  - Point 17: subtraction with sublw, including a case where the result is
+    negative (00000010 - 00000101 = 11111101).
+  - Point 25: "Improved number addition program" - two numbers Num1 and
+    Num2 are stored in registers; the buttons choose whether Num1, Num2 or
+    the result is shown on the LEDs; the addition is replaced by subtraction
+    (subwf).
+
+
+==============================================================
+File: lab6_17_sublw(1).asm  (point 17)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program loads 5 into W and uses sublw to calculate 2 - 5. The result is
+negative (-3), which the MC stores in two's complement form as 11111101, and
+this value is shown on the port B LEDs. The calculation is repeated in an
+endless loop, so the LEDs show the result constantly.
+
+LINE BY LINE
+------------
+;***Low Frequency Pulse Signal generator*  ...  ;__CONFIG ... via gal reikia
+    Header comments, list p=16F84A, #include <p16F84a.inc> and __CONFIG -
+    the same as in the other labs: MC type, register names, configuration
+    (code protection off, watchdog off, power-up timer on, XT oscillator).
+
+;testas
+;literalism 00000010 (2) - W (00000101, 5) = 11111101 (-3 in 8-bit)
+;turret PORTB: 11111101
+;Arba pridėjimui:
+;   movlw b'00001100'
+;   addlw b'11100001'
+;Turret buti: 11101101
+    Comments: the expected result of the subtraction (11111101), and the
+    earlier addition test (00001100 + 11100001 = 11101101) that was used
+    before addlw was replaced with sublw.
+
+ORG     0x000
+    Program starts at the Reset vector.
+
+bcf     STATUS, RP0
+    Make sure Bank 0 is selected (RP0 = 0). After reset it is already 0,
+    so this is just a safety step.
+
+clrf    PORTA
+clrf    PORTB
+    Clear both ports.
+
+bsf     STATUS, RP0
+    Bank 1.
+
+movlw   b'00000000'
+movwf   TRISB
+    All port B pins are outputs (they show the result).
+
+movlw   b'00011'
+movwf   TRISA
+    RA0, RA1 - inputs (buttons); RA2, RA3, RA4 - outputs.
+
+bcf     STATUS, RP0
+    Back to Bank 0.
+
+Start
+    Label - start of the loop.
+
+movlw   b'00000101'
+    W = 00000101 (decimal 5).
+
+sublw   b'00000010'
+    "Subtract W from literal": W = literal - W = 2 - 5 = -3.
+    The MC does it as literal + (inverted W) + 1:
+        00000010 + 11111010 + 00000001 = 11111101 (0xFD).
+    In two's complement 11111101 means -3. The Carry flag C becomes 0,
+    which shows that the result is negative.
+
+movwf   PORTB
+    Show the result on port B: LEDs RB0, RB2-RB7 on, RB1 off.
+
+goto    Start
+    Repeat forever (the LEDs stay the same).
+
+END
+    End of the program.
+
+
+==============================================================
+File: lab6_25.geresne skaiciuoti(1).asm  (point 25)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program stores two numbers, Num1 = 10101010 (170) and Num2 = 01010101
+(85), and calculates Num1 - Num2 = 01010101 (85) with subwf. Depending on
+which button is pressed, port B shows Num1, Num2 or the result. It also shows
+that subtracting half of a number gives the same as shifting it right by one
+bit (dividing by 2).
+
+LINE BY LINE
+------------
+(Header comments, list, #include, __CONFIG - same as above.)
+
+; ADDWF pakeiciamas su SUBWF in Subrout2 ...
+;   Num1 = 10101010 (0xAA = 170)
+;   Num2 = 01010101 (0x55 = 85)
+;   Num1 - Num2 = 01010101 (0x55 = 85)
+;Mygtukai: ...
+    Comments: addwf was replaced with subwf (point 22), the two numbers and
+    the expected result (point 23), and which button shows what.
+
+Num1    EQU     0Ch
+Num2    EQU     0Dh
+Var1    EQU     0Eh
+    Register names: Num1 and Num2 - the two numbers, Var1 - delay counter.
+
+ORG     0x000
+    Program start.
+
+bcf     STATUS, RP0
+clrf    PORTA
+clrf    PORTB
+clrf    Var1
+    Bank 0, clear ports and the delay counter.
+
+bsf     STATUS, RP0
+movlw   b'00000000'
+movwf   TRISB
+movlw   b'00011'
+movwf   TRISA
+bcf     STATUS, RP0
+    Bank 1: port B - all outputs; RA0, RA1 - inputs (buttons), RA2-RA4 -
+    outputs. Back to Bank 0.
+
+Start
+    Label - start of the main loop.
+
+movlw   b'01010101'
+movwf   Num2
+    Num2 = 01010101 (0x55, decimal 85).
+
+movlw   b'10101010'
+movwf   Num1
+    Num1 = 10101010 (0xAA, decimal 170) - exactly twice Num2.
+
+movf    Num1,0
+    "Move f": copies Num1 into W (",0" = result goes to W).
+
+movwf   PORTB
+    Show Num1 on port B (this is what stays if no subroutine below changes
+    it).
+
+btfss   PORTA,0
+    Read RA0. If RA0 = 1, skip the next instruction.
+
+call    Subrout1
+    Executed when RA0 = 0 -> show Num2 on port B.
+
+btfss   PORTA,1
+    Read RA1. If RA1 = 1, skip the next instruction.
+
+call    Subrout2
+    Executed when RA1 = 0 -> calculate Num1 - Num2 and show the result.
+
+call    Delay
+    Short delay (about 0.8 ms) so the shown value is stable on the LEDs.
+
+goto    Start
+    Repeat forever - the buttons are checked continuously.
+
+So what is shown on port B:
+    RA0 = 0, RA1 = 0 (no button)        -> result Num1 - Num2
+    RA0 = 1, RA1 = 0                    -> result Num1 - Num2
+    RA0 = 0, RA1 = 1                    -> Num2
+    RA0 = 1, RA1 = 1 (button M1, both)  -> Num1
+
+Subrout1
+    Subroutine that shows Num2.
+movf    Num2,0
+    W = Num2.
+movwf   PORTB
+    Port B = Num2.
+return
+    Back to the main program.
+
+Subrout2
+    Subroutine that calculates and shows Num1 - Num2.
+movf    Num2,0
+    W = Num2.
+subwf   Num1,0
+    "Subtract W from f": W = Num1 - W = 10101010 - 01010101 = 01010101.
+    ",0" puts the result in W, so Num1 itself is not changed.
+movwf   PORTB
+    Show the result on port B.
+return
+    Back to the main program.
+
+Delay
+Cycle
+decfsz  Var1,1
+goto    Cycle
+return
+    Single delay loop: Var1 is decremented 256 times (3 us each), about
+    0.77 ms, then the subroutine returns.
+
+END
+    End of the program.
+
+RESULT
+------
+Num1 - Num2 = 10101010 - 01010101 = 01010101, which is the same as Num2.
+This shows that halving a binary number is the same as shifting it one bit
+to the right (10101010 >> 1 = 01010101).

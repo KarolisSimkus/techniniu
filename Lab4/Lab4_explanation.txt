@@ -1,0 +1,304 @@
+LABORATORY 4 - Creating subroutines and reading the data from ports
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study the instructions call, return, btfsc, btfss and how to make
+subroutines and read data from ports. Build pulse generator programs that
+use a 10 ms delay subroutine (tenms), and whose frequency / phase can be
+changed by the buttons connected to port A.
+  - Point 19: frequency 0.5 Hz, duty cycle of the "1" on port B = 0.2.
+  - Point 31: "Low frequency pulse generator with variable phase and
+    frequency" - button M2 (RA1) changes the phase of the port B signals,
+    button M3 (RA0) changes the frequency from 1 Hz to 0.5 Hz.
+
+
+==============================================================
+File: lab4_19(1).asm  (point 19)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program generates a 0.5 Hz pulse signal on port B with a duty cycle of
+0.2: port B is "1" for 0.4 s and "0" for 1.6 s. Port A is driven in opposite
+phase to port B. The delays are made by calling a 10 ms subroutine (tenms)
+40 times and 160 times.
+
+LINE BY LINE
+------------
+;***Low Frequency Pulse Signal generator*
+;*******A.Baškys***
+; Microcontroller PIC16F84A
+; Crystal resonator frequency 4MHz
+    Header comments (title, author, MC type, crystal frequency).
+
+list p=16F84A
+    Assembler directive - the MC type is PIC16F84A.
+
+#include <p16F84a.inc>
+    Includes the file with the register names (PORTA, TRISB, STATUS, RP0...).
+
+__CONFIG _CP_OFF & _WDT_OFF & _PWRTE_ON & _XT_OSC
+    Configuration: code protection off, watchdog off, power-up timer on,
+    XT crystal oscillator.
+
+;Variables
+; PORTB HIGH duty cycle ~= 0.2, frequency ~= 0.5 Hz
+;__CONFIG _XT_OSC & _WDT_OFF & _PWRTE_OFF & _CP_OFF via gal reikia
+    Comments only (the last one is an alternative config line that is
+    commented out).
+
+Var1    EQU     0Ch
+Var2    EQU     0Dh
+Var3    EQU     0Eh
+Var4    EQU     0Fh
+    Give names to four general purpose registers:
+      Var1 - counter for the "1" state (how many times to call tenms)
+      Var2 - counter for the "0" state
+      Var3 - inner counter of the tenms subroutine
+      Var4 - outer counter of the tenms subroutine
+
+ORG     0x000
+    Program starts at the Reset vector.
+
+clrf    PORTA
+clrf    PORTB
+    Clear both ports.
+
+clrf    Var3
+    Clear Var3 so the first run of tenms already has a known length
+    (0 -> 255 -> ... -> 0 = 256 passes).
+
+bsf     STATUS, RP0
+    RP0 = 1 -> Bank 1.
+
+movlw   b'00000000'
+movwf   TRISB
+    All port B pins are outputs.
+
+movlw   b'00000'
+movwf   TRISA
+    All port A pins are outputs.
+
+bcf     STATUS, RP0
+    RP0 = 0 -> Bank 0.
+
+Start
+    Label - start of the main loop.
+
+movlw   b'00000'
+movwf   PORTA
+    Port A = 00000 (port A LEDs off).
+
+movlw   b'11111111'
+movwf   PORTB            ;Aukstas 0.4
+    Port B = 11111111 (port B LEDs on). The comment means "high for 0.4 s".
+
+movlw   d'40'
+movwf   Var1
+    Var1 = 40 (decimal). The "1" state will last 40 x 10 ms = 0.4 s.
+
+Cycle1
+    Label - start of the first delay loop.
+
+call    tenms
+    Call the 10 ms delay subroutine. The return address is saved on the
+    stack, the MC jumps to "tenms".
+
+decfsz  Var1, 1
+    Var1 = Var1 - 1. If it becomes 0, skip the next instruction.
+
+goto    Cycle1
+    Not zero yet -> repeat (call tenms again).
+
+movlw   b'00000000'
+movwf   PORTB
+    After 0.4 s: port B = 00000000 (LEDs off).
+
+movlw   b'11111'
+movwf   PORTA
+    Port A = 11111 (port A LEDs on) - opposite phase to port B.
+
+movlw   d'160'
+movwf   Var2
+    Var2 = 160. The "0" state will last 160 x 10 ms = 1.6 s.
+
+Cycle2
+call    tenms
+decfsz  Var2, 1
+goto    Cycle2
+    Second delay loop: calls tenms 160 times.
+
+goto    Start
+    Repeat the whole cycle forever.
+
+tenms
+    Label = name of the 10 ms delay subroutine.
+
+movlw   d'13'
+movwf   Var4
+    Var4 = 13 -> the outer loop runs 13 times.
+
+Cycle
+decfsz  Var3, 1
+goto    Cycle
+    Inner loop: Var3 is decremented 256 times, each pass 3 us -> 768 us.
+
+decfsz  Var4, 1
+goto    Cycle
+    Outer loop: repeats the inner loop 13 times -> 13 x 768 us = about 10 ms.
+
+return
+    Return from the subroutine to the instruction after "call tenms".
+
+END
+    End of program.
+
+TIMING
+------
+tenms = (3 us x 256 x 13) + (3 us x 13) + movlw/movwf + call/return
+      = about 10 043 us = about 10 ms.
+"1" on port B: 40 x 10 ms = 0.4 s; "0" on port B: 160 x 10 ms = 1.6 s.
+Period = 2 s -> frequency 0.5 Hz, duty cycle = 0.4 / 2 = 0.2.
+
+
+==============================================================
+File: lab4_31(1).asm  (point 31)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program generates a pulse signal on port B whose phase and frequency are
+controlled by two buttons. If RA1 (button M2) is "0", all port B pins blink
+together; if RA1 is "1", the even pins (RB0, RB2, RB4, RB6) blink opposite to
+the odd pins (RB1, RB3, RB5, RB7). If RA0 (button M3) is "0" the frequency is
+1 Hz; if RA0 is "1" every delay is doubled and the frequency becomes 0.5 Hz.
+
+LINE BY LINE
+------------
+(Header comments, list, #include, __CONFIG - same as in lab4_19.)
+
+; RA0 / M3 paleidziama (0): pas 1 Hz
+; RA0 / M3 paspaudziama  (1): pas 0.5 Hz
+; RA1 / M2 paleidziama (0): vist PORTB yra toje paciaje fazuje
+; RA1 / M2 paspaudziama  (1): RB0, RB2, RB4, RB6 preisais RB1, RB3, RB5, RB7
+    Comments describing the buttons: M3 released = 1 Hz, pressed = 0.5 Hz;
+    M2 released = all port B pins in the same phase, pressed = even pins
+    opposite to odd pins.
+
+Var1 EQU 0Ch / Var2 EQU 0Dh / Var3 EQU 0Eh / Var4 EQU 0Fh
+    Same four counter registers as in lab4_19.
+
+ORG     0x000
+    Program start address.
+
+clrf    PORTA
+clrf    PORTB
+clrf    Var3
+    Clear the ports and the inner counter of tenms.
+
+bsf     STATUS, RP0
+    Bank 1.
+
+movlw   b'00000000'
+movwf   TRISB
+    All port B pins are outputs.
+
+movlw   b'11111'
+movwf   TRISA
+    All port A pins are INPUTS (TRISA bits = 1), so the buttons can be read.
+
+bcf     STATUS, RP0
+    Bank 0.
+
+Start
+    Label - start of the main loop.
+
+btfss   PORTA, 1
+    "Bit test f, skip if set": reads pin RA1 (button M2). If RA1 = 1, skip
+    the next instruction.
+
+goto    SamePhaseHigh
+    Executed only when RA1 = 0 (button not pressed) -> go to the "same
+    phase" variant.
+
+movlw   b'01010101'
+movwf   PORTB
+    RA1 = 1: port B = 01010101 -> RB0, RB2, RB4, RB6 are "1", the odd pins
+    are "0".
+
+goto    HighDelaySetup
+    Skip over the same-phase code to the delay.
+
+SamePhaseHigh
+movlw   b'11111111'
+movwf   PORTB
+    RA1 = 0: port B = 11111111 -> all pins "1".
+
+HighDelaySetup
+movlw   d'50'
+movwf   Var1
+    Var1 = 50 -> the loop below runs 50 times.
+
+Cycle1
+    Label - first delay loop.
+
+btfsc   PORTA, 0
+    "Bit test f, skip if clear": reads RA0 (button M3). If RA0 = 0, skip the
+    next instruction (the extra call).
+
+call    tenms
+    Executed only when RA0 = 1 (M3 pressed) -> an extra 10 ms per pass.
+
+call    tenms
+    Always executed -> 10 ms per pass.
+
+decfsz  Var1, 1
+goto    Cycle1
+    Repeat 50 times. Delay = 50 x 10 ms = 0.5 s (M3 released) or
+    50 x 20 ms = 1 s (M3 pressed).
+
+btfss   PORTA, 1
+goto    SamePhaseLow
+    Read RA1 again. If RA1 = 0, go to the same-phase "low" variant.
+
+movlw   b'10101010'
+movwf   PORTB
+    RA1 = 1: port B = 10101010 -> now the odd pins are "1" and the even pins
+    "0", i.e. each group is inverted compared to the first half period.
+
+goto    LowDelaySetup
+    Jump to the second delay.
+
+SamePhaseLow
+movlw   b'00000000'
+movwf   PORTB
+    RA1 = 0: port B = 00000000 -> all pins "0".
+
+LowDelaySetup
+movlw   d'50'
+movwf   Var2
+    Var2 = 50.
+
+Cycle2
+btfsc   PORTA, 0
+call    tenms
+call    tenms
+decfsz  Var2, 1
+goto    Cycle2
+    Second delay loop - same logic as Cycle1 (0.5 s or 1 s).
+
+goto    Start
+    Repeat forever. Buttons are checked again every half period.
+
+tenms ... return
+    The same 10 ms delay subroutine as in lab4_19 (Var4 = 13 outer passes,
+    Var3 = 256 inner passes, about 10 ms total).
+
+END
+    End of program.
+
+TIMING
+------
+M3 not pressed: 2 x 50 x 10 ms = 1 s period -> 1 Hz, duty cycle 0.5.
+M3 pressed:     2 x 50 x 20 ms = 2 s period -> 0.5 Hz, duty cycle 0.5.

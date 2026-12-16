@@ -1,0 +1,105 @@
+LABORATORY 2 - Writing the data into the microcontroller ports
+File: Lab2.asm
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Configure the MC, set the port pins for data input or output and write data
+into the ports. The final steps (points 17-18) ask to output "1" on some pins,
+"0" on others, and then set RA0 and RA1 as inputs so the buttons M1-M3 can be
+tested (to see which logic level a pressed / released button gives).
+
+SHORT DESCRIPTION
+-----------------
+The program sets up the PIC16F84A so that all port B pins and pins RA2-RA4 are
+outputs, while RA0 and RA1 are inputs (for the buttons). It then writes
+11111111 to PORTB and 11100 to PORTA, so all port B LEDs and the RA2-RA4 LEDs
+light up. The program has no loop - it just writes the values once.
+
+LINE BY LINE
+------------
+;Writing the data into the microcontroller ports
+;******************K. Simkus*****************
+;Microcontroller PIC16F84A
+;Crystal resonator frequency 4 MHz
+;*********************************************
+    Comment lines (they start with ";"). The assembler ignores them. They give
+    the program title, author, MC type and the crystal frequency (4 MHz).
+
+list p=16F84A
+    Assembler directive: tells the assembler which microcontroller the code
+    is for (PIC16F84A).
+
+#include <p16F84a.inc>
+    Includes the Microchip file that defines the names of the special purpose
+    registers (PORTA, PORTB, TRISA, TRISB, STATUS ...) so we can write names
+    instead of addresses.
+
+__CONFIG _CP_OFF & _WDT_OFF & _PWRTE_ON & _XT_OSC
+    Sets the configuration bits of the MC:
+      _CP_OFF   - code protection off (program can be read back)
+      _WDT_OFF  - watchdog timer off (it would reset the MC otherwise)
+      _PWRTE_ON - power-up timer on (short delay after power-on so the
+                  supply settles)
+      _XT_OSC   - XT oscillator mode, used for a 4 MHz crystal.
+
+;*****************;
+    Comment / separator line.
+
+ORG 0x000
+    Program starts at address 0x000 - the Reset vector. After reset the MC
+    starts executing from here.
+
+clrf PORTA ; praclearina registers
+    Clears PORTA (writes 0 to all of its bits), so when the pins become
+    outputs they start at "0".
+
+clrf PORTB
+    Clears PORTB the same way.
+
+bsf STATUS,5 ; bank1
+    Sets bit 5 (RP0) of the STATUS register to 1. This switches to
+    Bank 1 of the data memory, where TRISA and TRISB are located.
+
+movlw b'00000000'
+    Loads the binary number 00000000 into the W (working) register.
+
+movwf TRISB
+    Copies W into TRISB. A "0" in TRISB makes the pin an output, so all
+    8 port B pins (RB0-RB7) become outputs.
+
+movlw b'00011'
+    Loads 00011 into W (port A has only 5 pins, RA0-RA4).
+
+movwf TRISA
+    Copies W into TRISA. Bits 0 and 1 are "1" -> RA0 and RA1 are inputs
+    (connected to the buttons). Bits 2-4 are "0" -> RA2, RA3, RA4 are outputs.
+
+bcf STATUS,5; bank0
+    Clears bit RP0 -> back to Bank 0, where PORTA and PORTB are located.
+
+movlw b'11111111'
+    Loads 11111111 into W.
+
+movwf PORTB
+    Writes W into PORTB: all port B pins get logic "1" (about 5 V), so all
+    LEDs on port B light up.
+
+movlw b'11100'
+    Loads 11100 into W.
+
+movwf PORTA
+    Writes W into PORTA: RA2, RA3, RA4 get "1". RA0 and RA1 are inputs, so
+    writing to them does not change the pins - their LEDs show the state
+    of the buttons instead (pressed / not pressed).
+    Note: RA4 is an open-drain pin on the PIC16F84A, so writing "1" to it
+    makes it high impedance rather than driving it high; whether its LED
+    lights depends on the board circuit.
+
+END
+    Directive that marks the end of the program text (it is not an
+    instruction). There is no loop at the end, so the MC keeps executing the
+    empty program memory after the last instruction (erased memory acts as a
+    harmless instruction that does not touch the ports). When the program
+    counter reaches the end of memory it wraps to 0x000 and the program runs
+    again, so the pins keep showing the same values.

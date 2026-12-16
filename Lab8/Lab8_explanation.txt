@@ -1,0 +1,361 @@
+LABORATORY 8 - Control of the LCD1601LC liquid crystal display
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study how the LCD1601LC display is controlled by the microcontroller. Write
+programs that initialise the display and send symbols to it.
+  - Point 27: a 6 symbol word is shown in segments 1-6, then shifted to
+    2-7, then to 3-8, then back to 1-6, with a Delay2 delay between every
+    shift.
+  - Point 30: chosen words appear on the display one by one with a delay;
+    only one word is visible at a time.
+
+Connections used (from the comments in the code):
+    LCD E  (enable)          -> RA2
+    LCD RS (register select) -> RA3   (0 = instruction, 1 = character data)
+    LCD D0-D7 (data bus)     -> RB0-RB7
+
+
+==============================================================
+File: lab8_27.zodziai(1).asm  (point 27 - word shifting)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program initialises the LCD in 8-bit mode, clears it and writes the word
+"HELLO!" starting in the first segment. Then, in an endless loop, it shifts
+the whole display one segment to the right twice (1-6 -> 2-7 -> 3-8) and
+then sends "Return home" so the word jumps back to 1-6. About 1 s
+(subroutine Delay2) passes between every shift.
+
+LINE BY LINE
+------------
+(Header comments, list p=16F84A, #include, __CONFIG - same as in the other
+labs: MC type, register names, code protection off, watchdog off, power-up
+timer on, XT crystal oscillator.)
+
+;LCD E  -> RA2
+;LCD RS -> RA3
+;LCD D0-D7 -> PORTB
+    Comments describing how the LCD is wired.
+
+LCD_E   EQU     2
+LCD_RS  EQU     3
+    Constants: bit numbers of the E and RS pins in PORTA. Later we can write
+    "bsf PORTA, LCD_E" instead of "bsf PORTA, 2".
+
+Var0    EQU     0Ch    - counter of Delay100us
+Var1    EQU     0Dh    - inner counter used by all longer delays
+Var2    EQU     0Eh    - outer counter of Delay5ms
+Var3    EQU     0Fh    - outer counter of Delay200ms
+Var4    EQU     10h    - reserved (not used in this program)
+Var5    EQU     11h    - middle counter of Delay2
+Var6    EQU     12h    - outer counter of Delay2
+    Names for the delay loop counter registers.
+
+ORG     0x000
+    Program starts at the Reset vector.
+
+Main
+    Label - start of the program.
+
+bcf     STATUS, RP0
+    Bank 0.
+
+clrf    PORTA
+clrf    PORTB
+    Clear the ports (E = 0, RS = 0, data = 0).
+
+clrf    Var0 ... clrf Var6
+    Clear all delay counters so the delays have known lengths.
+
+bsf     STATUS, RP0
+    Bank 1.
+
+movlw   b'00000000'
+movwf   TRISB
+    Port B - all outputs (LCD data bus).
+
+movlw   b'00000'
+movwf   TRISA
+    Port A - all outputs (RA2 = E, RA3 = RS).
+
+bcf     OPTION_REG, 7
+    Clears bit 7 (RBPU) of OPTION_REG, which turns on the internal weak
+    pull-up resistors of port B (as in the manual's example).
+
+bcf     STATUS, RP0
+    Back to Bank 0.
+
+call    InitLCD
+    Initialise the display (see the subroutine below).
+
+call    ClearHome
+    Clear the display and set the write address to 00 (first segment).
+
+call    WriteHello
+    Write "HELLO!" into segments 1-6.
+
+ScrollLoop
+    Label - start of the endless shifting loop.
+
+call    Delay2
+    Wait about 1 s with the word in segments 1-6.
+
+movlw   b'00011100'
+call    Instruction
+    LCD instruction "Cursor/display shift" with S/C = 1 (shift the display)
+    and R/L = 1 (to the right) -> the word moves to segments 2-7.
+
+call    Delay5ms
+    Give the LCD time to execute the instruction.
+
+call    Delay2
+    Wait about 1 s.
+
+movlw   b'00011100'
+call    Instruction
+call    Delay5ms
+    Shift right again -> the word is in segments 3-8.
+
+call    Delay2
+    Wait about 1 s.
+
+movlw   b'00000010'
+call    Instruction
+    LCD instruction "Return home": cancels the display shift, so the word
+    is back in segments 1-6.
+
+call    Delay5ms
+    "Return home" needs about 1.5 ms, the 5 ms delay is enough.
+
+goto    ScrollLoop
+    Repeat forever: 1-6 -> 2-7 -> 3-8 -> 1-6 ...
+
+InitLCD
+    Subroutine that initialises the LCD.
+
+call    Delay200ms
+    Wait about 0.2 s after power-on so the LCD's own controller is ready.
+
+movlw   b'00110000'  + call Instruction + call Delay5ms   (3 times)
+    "Function set, 8-bit interface" sent three times - this is the standard
+    wake-up sequence of the HD44780 LCD controller, which makes sure the LCD
+    is in 8-bit mode.
+
+movlw   b'00111000'
+call    Instruction
+call    Delay5ms
+    Function set: 8-bit bus, 2 lines, 5x8 dot characters. (The 16 segment
+    LCD1601 is addressed as two "lines" of 8: segments 1-8 = addresses
+    00-07, segments 9-16 = addresses 64-71.)
+
+movlw   b'00001000'
+call    Instruction
+call    Delay5ms
+    Display off, cursor off, blinking off.
+
+movlw   b'00000001'
+call    Instruction
+call    Delay5ms
+    Clear display.
+
+movlw   b'00000110'
+call    Instruction
+call    Delay5ms
+    Entry mode set: after each character the address increases by 1
+    (writing goes to the right), the display itself does not shift.
+
+movlw   b'00001100'
+call    Instruction
+call    Delay5ms
+    Display on, cursor off, blinking off.
+    (00001110 would show the cursor, 00001111 a blinking cursor.)
+
+return
+    Back to the main program.
+
+ClearHome
+movlw   b'00000001'
+call    Instruction
+call    Delay5ms
+    Clear display.
+
+movlw   b'10000000'
+call    Instruction
+call    Delay100us
+    "Set DDRAM address" = 00 -> the next character is written into the first
+    segment.
+
+return
+    Back.
+
+WriteHello
+movlw   0x48            ;H
+call    Data
+call    Delay100us
+    Put the code of "H" (0x48) in W, send it as character data to the LCD
+    and wait 100 us for the LCD to store it.
+
+movlw 0x45 ;E / movlw 0x4C ;L / movlw 0x4C ;L / movlw 0x4F ;O / movlw 0x21 ;!
+    The same three lines (movlw code, call Data, call Delay100us) repeated
+    for E, L, L, O and "!". Because of the entry mode set before, every
+    character goes into the next segment, so "HELLO!" fills segments 1-6.
+
+return
+    Back.
+
+Instruction
+    Subroutine that sends the byte in W to the LCD as an INSTRUCTION.
+
+bcf     PORTA, LCD_RS
+    RS = 0 -> the LCD treats the byte as an instruction.
+
+movwf   PORTB
+    Put the byte on the data bus D0-D7.
+
+nop
+nop
+    Short wait (2 us) so the data is stable before the enable pulse.
+
+bsf     PORTA, LCD_E
+    E = 1 - start of the enable pulse.
+
+nop
+nop
+nop
+    Keep E high for 3 us (the LCD needs a minimum pulse width).
+
+bcf     PORTA, LCD_E
+    E = 0 - on this falling edge the LCD reads the byte.
+
+nop
+nop
+    Short hold time.
+
+return
+    Back.
+
+Data
+    Subroutine that sends the byte in W to the LCD as CHARACTER DATA.
+
+bsf     PORTA, LCD_RS
+    RS = 1 -> the byte is a character code that should be displayed.
+
+movwf PORTB / nop nop / bsf E / nop nop nop / bcf E / nop nop / return
+    Exactly the same E pulse as in Instruction.
+
+Delay100us
+movlw   d'33'
+movwf   Var0
+Delay100usLoop
+decfsz  Var0, 1
+goto    Delay100usLoop
+return
+    33 passes x 3 us = about 100 us.
+
+Delay5ms
+movlw   d'7'
+movwf   Var2
+Delay5msLoop
+decfsz  Var1, 1
+goto    Delay5msLoop
+decfsz  Var2, 1
+goto    Delay5msLoop
+return
+    Inner loop 256 x 3 us = 768 us, repeated 7 times = about 5.4 ms.
+
+Delay200ms
+Delay200msLoop
+decfsz  Var1, 1
+goto    Delay200msLoop
+decfsz  Var3, 1
+goto    Delay200msLoop
+return
+    Var3 was cleared, so it counts 256 times: 256 x 768 us = about 0.2 s.
+
+Delay2
+movlw   d'5'
+movwf   Var6
+Delay2Loop
+decfsz  Var1, 1
+goto    Delay2Loop
+decfsz  Var5, 1
+goto    Delay2Loop
+decfsz  Var6, 1
+goto    Delay2Loop
+return
+    Triple loop: 5 x 256 x 256 x 3 us = about 1 s. Changing the 5 changes
+    the delay in 0.2 s steps (1 -> 0.2 s, 5 -> 1 s, up to 255 -> about 50 s).
+
+END
+    End of the program.
+
+
+==============================================================
+File: lab8_30.poviena(1).asm  (point 30 - words one by one)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program initialises the LCD and then, in an endless loop, shows three
+words one after another: "HELLO!", "WORLD!" and "PIC16F". Before each word
+the display is cleared, so only one word is visible at a time, and each word
+stays on the display for about 1 s (Delay2).
+
+LINE BY LINE
+------------
+(Header, constants LCD_E / LCD_RS, Var0-Var6, ORG, Main, clearing of ports
+and counters, TRISB/TRISA setup, bcf OPTION_REG,7, InitLCD, ClearHome,
+Instruction, Data, Delay100us, Delay5ms, Delay200ms and Delay2 - exactly
+the same as in lab8_27 above.)
+
+call    InitLCD
+    Initialise the LCD (8-bit, display on, cursor off, address increments).
+
+WordLoop
+    Label - start of the endless loop.
+
+call    ShowHello
+call    Delay2
+    Show "HELLO!" and keep it for about 1 s.
+
+call    ShowWorld
+call    Delay2
+    Show "WORLD!" for about 1 s.
+
+call    ShowPic16f
+call    Delay2
+    Show "PIC16F" for about 1 s.
+
+goto    WordLoop
+    Repeat forever.
+
+ShowHello
+call    ClearHome
+    Clear the display (removes the previous word) and set address 00.
+movlw 0x48 ;H, 0x45 ;E, 0x4C ;L, 0x4C ;L, 0x4F ;O, 0x21 ;!
+    Each with call Data + call Delay100us -> "HELLO!" in segments 1-6.
+return
+
+ShowWorld
+call    ClearHome
+movlw 0x57 ;W, 0x4F ;O, 0x52 ;R, 0x4C ;L, 0x44 ;D, 0x21 ;!
+    Each with call Data + call Delay100us -> "WORLD!" in segments 1-6.
+return
+
+ShowPic16f
+call    ClearHome
+movlw 0x50 ;P, 0x49 ;I, 0x43 ;C, 0x31 ;1, 0x36 ;6, 0x46 ;F
+    Each with call Data + call Delay100us -> "PIC16F" in segments 1-6.
+    (Digits also have ASCII codes: "1" = 0x31, "6" = 0x36.)
+return
+
+END
+    End of the program.
+
+RESULT
+------
+The display shows HELLO! -> WORLD! -> PIC16F -> HELLO! ... each word for
+about 1 s, with only one word visible at a time.

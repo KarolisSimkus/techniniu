@@ -1,0 +1,215 @@
+LABORATORY 3 - Creating program loops
+File: Lab3.txt  (point 17 - high frequency pulse signal generator)
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study the instructions goto, nop, decfsz, the directive EQU and how program
+loops are made. Part A: make a high frequency pulse generator on port B,
+then add ten nop instructions to make the period longer, and save that
+program for the report (point 17).
+
+SHORT DESCRIPTION
+-----------------
+The program makes all port A and port B pins outputs and sets port A to "1"
+permanently. In an endless loop it writes "1" and then "0" to all port B
+pins, so a fast square-wave (pulse) signal appears on port B. Ten nop
+instructions make the "0" part of the signal 10 us longer, so the port B
+LEDs look dimmer than the port A LEDs.
+
+LINE BY LINE
+------------
+;********Low frequency pulse signal generator********
+;*******A.Baskys*******
+; Microcontroller PIC16F84A
+; Crystal resonator frequency 4MHz
+;*********************
+    Comments: title, author, MC type and crystal frequency. Ignored by the
+    assembler.
+
+list p=16F84
+    Tells the assembler the MC type (PIC16F84).
+
+#include <p16F84a.inc>
+    Includes the file with the names of the special purpose registers.
+
+__CONFIG _XT_OSC & _WDT_OFF & _PWRTE_OFF & _CP_OFF
+    Configuration bits: XT crystal oscillator, watchdog timer off,
+    power-up timer off, code protection off.
+
+ORG 0x000
+    The program starts at address 0x000 (the Reset vector).
+
+clrf PORTA
+clrf PORTB
+    Clear both port registers (all bits = 0).
+
+bsf STATUS,5
+    Set bit RP0 of STATUS -> switch to Bank 1 (where TRIS registers are).
+
+movlw b'00000000'
+movwf TRISB
+    Load 00000000 into W and copy it to TRISB -> all port B pins are outputs.
+
+movlw b'00000'
+movwf TRISA
+    Load 00000 into W and copy it to TRISA -> all port A pins are outputs.
+
+bcf STATUS,5
+    Clear RP0 -> back to Bank 0 (where PORTA and PORTB are).
+
+movlw b'11111'
+movwf PORTA
+    Write 11111 to PORTA -> all port A LEDs are on constantly (reference
+    brightness to compare with port B).
+
+Start
+    Label. Marks the beginning of the loop so goto can jump back here.
+
+movlw b'11111111'
+movwf PORTB
+    Write 11111111 to PORTB -> all port B pins become "1".
+
+movlw b'00000000'
+movwf PORTB
+    Write 00000000 to PORTB -> all port B pins become "0".
+
+nop   (written 10 times)
+    nop = "no operation". Each one does nothing but takes 1 machine cycle
+    (1 us at 4 MHz). Ten of them make the "0" state 10 us longer.
+
+goto Start
+    Jump back to the label Start, so the loop runs forever.
+
+END
+    End of the program text.
+
+TIMING
+------
+At 4 MHz one machine cycle = 4 clock periods = 1 us. goto takes 2 us.
+"1" state: movlw + movwf = 2 us.
+"0" state: movlw + movwf + 10 x nop + goto = 2 + 10 + 2 = 14 us.
+Period = 16 us -> frequency about 62.5 kHz. That is too fast to see blinking;
+the LEDs just look dimmer because they are on only 2/16 of the time.
+
+
+==============================================================
+File: Lab3_26punktas.txt  (point 26 - low frequency generator, ~1 Hz)
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Points 24-26: make a low frequency pulse generator using double delay loops
+(decfsz). Port A and port B must blink in opposite phase (when port A is on,
+port B is off and vice versa). Then add nop instructions so that the period
+becomes longer and the frequency is about 1 Hz.
+
+SHORT DESCRIPTION
+-----------------
+The program makes all port A and B pins outputs. In an endless loop it turns
+port B on and port A off, waits about 0.46 s, then turns port B off and port
+A on, and waits again. The waiting is done with two nested decfsz loops, and
+four nop instructions in the inner loop make each wait longer, giving a
+blinking frequency of about 1 Hz.
+
+LINE BY LINE
+------------
+(Header comments, list, #include, __CONFIG - same as in the program above.)
+
+;********Variables********
+    Comment.
+
+Var1 EQU 0Ch
+    EQU gives a name to a value. Here general purpose register at address
+    0Ch gets the name Var1. It will be the inner loop counter.
+
+Var2 EQU 0Dh
+    Register 0Dh gets the name Var2 - the outer loop counter.
+
+;********Program********
+ORG 0x000
+    Program starts at the Reset vector 0x000.
+
+clrf PORTA
+clrf PORTB
+    Clear both ports.
+
+bsf STATUS,5
+    Switch to Bank 1.
+
+movlw b'00000000'
+movwf TRISB
+    All port B pins are outputs.
+
+movlw b'00000'
+movwf TRISA
+    All port A pins are outputs.
+
+bcf STATUS,5
+    Back to Bank 0.
+
+Start
+    Label - start of the main loop.
+
+movlw b'00000'
+movwf PORTA
+    Port A = 00000 -> port A LEDs off.
+
+movlw b'11111111'
+movwf PORTB
+    Port B = 11111111 -> port B LEDs on.
+
+Cycle1
+    Label - start of the first delay loop.
+
+nop  (4 times)
+    Each nop adds 1 us to every pass of the inner loop. This is what makes
+    the frequency lower (point 26).
+
+decfsz Var1,1
+    Decrement Var1 by 1 and store the result back in Var1 (",1" = result to
+    the register). If the result is 0, the next instruction is skipped.
+
+goto Cycle1
+    If Var1 is not yet 0, jump back to Cycle1 (repeat the inner loop).
+
+decfsz Var2,1
+    When Var1 reaches 0, decrement Var2. If Var2 becomes 0, skip the next
+    instruction.
+
+goto Cycle1
+    If Var2 is not 0, go back to Cycle1 - the inner loop runs 256 times
+    again (Var1 went from 0 to 255 after the decrement).
+
+movlw b'11111'
+movwf PORTA
+    After the delay: port A = 11111 -> port A LEDs on.
+
+movlw b'00000000'
+movwf PORTB
+    Port B = 00000000 -> port B LEDs off (opposite phase to port A).
+
+Cycle2
+nop (4 times)
+decfsz Var1,1
+goto Cycle2
+decfsz Var2,1
+goto Cycle2
+    Second delay loop - exactly the same as Cycle1, keeps this state for the
+    same time.
+
+goto Start
+    Jump back to Start and repeat forever.
+
+END
+    End of the program.
+
+TIMING
+------
+Inner loop pass = 4 nop (4 us) + decfsz (1 us) + goto (2 us) = 7 us.
+Each counter counts 256 times, so one delay = 256 x 256 x 7 us = about 0.46 s.
+Period = 2 x 0.46 s = about 0.92 s -> frequency about 1.1 Hz (about 1 Hz).
+Without the nops the loop pass is 3 us, one delay is about 0.2 s and the
+frequency is about 2.5 Hz (the value given in the manual).
+Note: on power-up Var1 and Var2 contain random values, so only the very
+first delay has an unknown length; after that they always count from 0.

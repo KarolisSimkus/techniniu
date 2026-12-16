@@ -1,0 +1,223 @@
+LABORATORY 7 - Timer programs (instructions incf, decf)
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study the instructions incf, decf and how to make timer programs where the
+time is shown in binary on the LEDs connected to the ports.
+  - Point 17: stopwatch with a 0.2 s time unit. PORTB counts up by one every
+    time unit; pressing button M3 (RA0) stops the count and makes the LEDs
+    on RA1-RA3 blink. Reset starts the count again.
+  - Point 24: "Countdown timer" - starts at 15 and counts down by one every
+    second; the two instructions decf PORTB,1 and btfss STATUS,2 must be
+    replaced with one instruction (decfsz). When it reaches 0 it stops and
+    the RA1-RA3 LEDs blink.
+
+
+==============================================================
+File: lab7_17.laikmatis(1).asm  (point 17 - stopwatch, 0.2 s unit)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+This is a stopwatch: every 0.2 s the number in PORTB is increased by one, so
+the port B LEDs show the elapsed time in binary (after 11111111 it rolls over
+to 00000000). The button M3 (RA0) is checked during the delay; when it is
+pressed the subroutine Stop is called, the count freezes and the LEDs on
+RA1-RA3 start blinking until the MC is reset.
+
+LINE BY LINE
+------------
+(Header comments, list p=16F84A, #include, __CONFIG - same as in the other
+labs: MC type, register names, code protection off, watchdog off, power-up
+timer on, XT crystal oscillator.)
+
+; PORTB rodo laika praeita dvejaitane
+; M3 (RA0) sustabdo laika ir pavergia RA1-RA3 mirkse
+    Comments: "PORTB shows the elapsed time in binary; M3 (RA0) stops the
+    time and makes RA1-RA3 blink".
+
+Var1    EQU     0Ch
+Var2    EQU     0Dh
+Var3    EQU     0Eh
+Var4    EQU     0Fh
+Var5    EQU     10h
+    Register names:
+      Var1, Var2, Var3 - counters of the Timeunit delay
+      Var4, Var5       - counters of the blinking delay in Stop
+
+ORG     0x000
+    Program starts at the Reset vector.
+
+bcf     STATUS, RP0
+    Bank 0.
+
+clrf    PORTA
+clrf    PORTB
+    Clear the ports - the stopwatch starts from 00000000.
+
+clrf    Var1 ... clrf Var5
+    Clear all counters so every delay has a known length from the start.
+
+bsf     STATUS, RP0
+    Bank 1.
+
+movlw   b'00000000'
+movwf   TRISB
+    Port B - all outputs (time display).
+
+movlw   b'00001'
+movwf   TRISA
+    RA0 - input (button M3), RA1-RA4 - outputs (blinking "stopped" LEDs).
+
+bcf     STATUS, RP0
+    Bank 0.
+
+Start
+    Label - main loop.
+
+call    Timeunit
+    Wait one time unit (about 0.2 s), checking the button meanwhile.
+
+incf    PORTB,1
+    "Increment f": PORTB = PORTB + 1 (",1" = result back to PORTB). The
+    binary number shown by the LEDs grows by one.
+
+goto    Start
+    Repeat forever.
+
+Timeunit
+    Subroutine that makes one time unit.
+
+movlw   d'1'
+movwf   Var3
+    Var3 = 1 -> the outer loop runs once -> time unit about 0.2 s.
+    (Var3 = 5 would give about 1 s, Var3 = 10 about 2 s.)
+
+Cycle1
+decfsz  Var1,1
+goto    Cycle1
+    Inner loop: 256 passes x 3 us = about 0.77 ms.
+
+btfsc   PORTA,0
+    Read RA0 (button M3). If it is "0" (not pressed), skip the next line.
+
+call    Stop
+    Button pressed -> go to Stop (the time is frozen). Because the button is
+    checked every 0.77 ms, the stop reacts almost immediately.
+
+decfsz  Var2,1
+goto    Cycle1
+    Middle loop: repeat 256 times -> 256 x 0.77 ms = about 0.2 s.
+
+decfsz  Var3,1
+goto    Cycle1
+    Outer loop: repeat Var3 times (here once).
+
+return
+    End of the time unit, back to the main program.
+
+Stop
+Start1
+    Labels: subroutine Stop, Start1 is the start of its endless loop.
+
+movlw   b'01110'
+movwf   PORTA
+    RA1, RA2, RA3 = "1" -> the three LEDs turn on.
+
+Cycle2
+decfsz  Var4,1
+goto    Cycle2
+decfsz  Var5,1
+goto    Cycle2
+    Double delay loop, about 0.2 s.
+
+movlw   b'00000'
+movwf   PORTA
+    RA1-RA3 = "0" -> LEDs off.
+
+Cycle3
+decfsz  Var4,1
+goto    Cycle3
+decfsz  Var5,1
+goto    Cycle3
+    Another 0.2 s delay.
+
+goto    Start1
+    Back to Start1 - the LEDs blink forever. PORTB is no longer changed, so
+    the stopped time stays on the display. Only Reset leaves this loop.
+
+END
+    End of the program.
+
+TIMING
+------
+Time unit = 256 x (768 us + small extra for btfsc/decfsz) x Var3
+          = about 0.2 s with Var3 = 1.
+
+
+==============================================================
+File: lab7_24.timeris(1).asm  (point 24 - countdown timer)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+This is a countdown timer: PORTB starts at 15 (00001111) and is decreased by
+one every second. A single decfsz PORTB,1 instruction both decrements the
+value and checks if it reached zero (replacing decf + btfss STATUS,2). When
+it reaches 0, or when M3 is pressed, the Stop subroutine makes the RA1-RA3
+LEDs blink and the timer stops.
+
+LINE BY LINE
+------------
+(Header, list, #include, __CONFIG, Var1-Var5, ORG, clearing of the ports and
+counters, and TRISB/TRISA setup - exactly the same as in lab7_17 above.)
+
+;cia pradedama ant 15 dec (00001111) PORTB.
+;Sumazinama per 1 sek
+    Comments: "starts from 15 decimal (00001111) on PORTB, decreased every
+    1 second".
+
+movlw   d'15'
+movwf   PORTB
+    PORTB = 15 (00001111) - the initial countdown time, shown on the LEDs.
+
+Start
+    Label - main loop.
+
+call    Timeunit
+    Wait one time unit (1 s).
+
+decfsz  PORTB,1
+    "Decrement f, skip if zero": PORTB = PORTB - 1, result back to PORTB.
+    If the result is 0, the next instruction is skipped. This one
+    instruction replaces decf PORTB,1 + btfss STATUS,2 (point 24).
+
+goto    Start
+    PORTB not 0 yet -> keep counting down.
+
+call    Stop
+    PORTB reached 0 -> stop the timer and blink RA1-RA3.
+
+Timeunit
+movlw   d'5'
+movwf   Var3
+    Var3 = 5 -> the outer loop runs 5 times -> 5 x 0.2 s = about 1 s.
+
+Cycle1 ... return
+    Same delay as in lab7_17: inner loop on Var1, button check on RA0
+    (btfsc PORTA,0 / call Stop), middle loop on Var2, outer loop on Var3.
+    Pressing M3 during the countdown also stops the timer.
+
+Stop / Start1 ... goto Start1
+    Same as in lab7_17: RA1-RA3 blink with about 0.2 s on / 0.2 s off
+    forever; PORTB stays at its last value. Stop never returns, so the code
+    after "call Stop" is never reached.
+
+END
+    End of the program.
+
+RESULT
+------
+After reset: 00001111 is shown, then 00001110, 00001101 ... one step per
+second, until 00000000; then the LEDs on RA1-RA3 start blinking.

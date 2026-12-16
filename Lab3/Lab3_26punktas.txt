@@ -1,0 +1,66 @@
+;********Low frequency pulse signal generator********
+;*******A.Baskys*******
+; Microcontroller PIC16F84A
+; Crystal resonator frequency 4MHz
+;*********************
+
+list p=16F84			;assembler directive indicating
+				;the MC type
+#include <p16F84a.inc>		;calling the file
+				;with the definition of
+				;special purpose registers
+
+__CONFIG _XT_OSC & _WDT_OFF & _PWRTE_OFF & _CP_OFF	;MC
+							;configuration
+
+;********Variables********
+Var1 EQU 0Ch
+Var2 EQU 0Dh
+
+;********Program********
+    ORG 0x000
+
+    clrf PORTA
+    clrf PORTB
+    bsf STATUS,5
+    movlw b'00000000'
+    movwf TRISB
+    movlw b'00000'
+    movwf TRISA
+
+    bcf STATUS,5
+
+Start
+    movlw b'00000'
+    movwf PORTA
+    movlw b'11111111'
+    movwf PORTB
+
+Cycle1
+    nop
+    nop
+    nop
+    nop
+
+    decfsz Var1,1
+    goto Cycle1
+    decfsz Var2,1
+    goto Cycle1
+
+    movlw b'11111'
+    movwf PORTA
+    movlw b'00000000'
+    movwf PORTB
+
+Cycle2
+    nop
+    nop
+    nop
+    nop
+
+    decfsz Var1,1
+    goto Cycle2
+    decfsz Var2,1
+    goto Cycle2
+    goto Start
+    END

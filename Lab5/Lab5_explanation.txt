@@ -1,0 +1,217 @@
+LABORATORY 5 - Investigation of complementation, swap, rotation and logic
+                function instructions
+==============================================================
+
+TASK (from the lab manual)
+--------------------------
+Study the instructions comf, swapf, rlf, rrf and the logic instructions
+andwf, andlw, iorwf, iorlw, xorwf, xorlw. Make low frequency pulse
+generators with them and test them. Two programs are saved for the report:
+  - Point 22: "Low frequency pulse signal generator based on the xorlw
+    instruction".
+  - Point 27: "Low frequency pulse generator based on the rrf instruction"
+    (a single "1" runs across port B from RB7 to RB0).
+
+Truth table used in this lab:
+    A B | AND  IOR  XOR
+    0 0 |  0    0    0
+    0 1 |  0    1    1
+    1 0 |  0    1    1
+    1 1 |  1    1    0
+
+
+==============================================================
+File: lab5_22_xorlw.asm  (point 22)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program puts 11100000 on port B, waits about 0.2 s, then uses xorlw to
+XOR that number with 00001111 and puts the result 11101111 on port B, waits
+again, and repeats. Because XOR with "1" inverts a bit and XOR with "0"
+leaves it unchanged, RB0-RB3 blink at about 2.5 Hz, RB5-RB7 stay "1" all the
+time and RB4 stays "0" all the time.
+
+LINE BY LINE
+------------
+;Low frequency pulse signal generator based on the xorlw instruction
+;******************K. Simkus**********************
+;Microcontroller PIC16F84A
+;Crystal resonator frequency 4 MHz
+;**************************************************
+    Header comments: program title (as required in point 22), author,
+    MC type, crystal frequency.
+
+list p=16F84A
+    Tells the assembler the MC type.
+
+#include <p16F84a.inc>
+    Includes the register name definitions.
+
+__CONFIG _CP_OFF & _WDT_OFF & _PWRTE_ON & _XT_OSC
+    Configuration: code protection off, watchdog off, power-up timer on,
+    XT crystal oscillator.
+
+Var1    EQU     0Dh
+Var2    EQU     0Eh
+    Names for the two registers used as delay loop counters
+    (Var1 = inner counter, Var2 = outer counter).
+
+ORG     0x000
+    Program starts at the Reset vector.
+
+clrf    PORTA
+clrf    PORTB
+    Clear both port registers.
+
+bsf     STATUS, 5
+    Bit RP0 = 1 -> Bank 1 (TRISB is there).
+
+movlw   b'00000000'
+movwf   TRISB
+    All port B pins become outputs.
+
+bcf     STATUS, 5
+    RP0 = 0 -> back to Bank 0.
+
+Start
+    Label - start of the endless loop.
+
+movlw   b'11100000'
+    W = 11100000.
+
+movwf   PORTB
+    PORTB = 11100000 -> RB5, RB6, RB7 on, RB0-RB4 off.
+
+call    Delay
+    Wait about 0.2 s. The Delay subroutine does not change W, so W still
+    holds 11100000 after it returns.
+
+xorlw   b'00001111'
+    "XOR literal with W": every bit of W is XOR-ed with the given number and
+    the result is stored in W.
+        11100000
+    XOR 00001111
+      = 11101111
+    Bits XOR-ed with 1 (bits 0-3) are inverted, bits XOR-ed with 0
+    (bits 4-7) stay the same.
+
+movwf   PORTB
+    PORTB = 11101111 -> RB0-RB3 turn on, RB5-RB7 stay on, RB4 stays off.
+
+call    Delay
+    Wait about 0.2 s again.
+
+goto    Start
+    Jump back to Start: PORTB goes back to 11100000, so RB0-RB3 turn off.
+
+Delay
+Cycle
+    Labels: "Delay" is the subroutine name, "Cycle" is the loop start.
+
+decfsz  Var1, 1
+goto    Cycle
+    Inner loop: decrement Var1, repeat until it is 0 (256 passes x 3 us).
+
+decfsz  Var2, 1
+goto    Cycle
+    Outer loop: decrement Var2 and repeat the inner loop until Var2 is 0
+    (256 times).
+
+return
+    Back to the main program, to the instruction after "call Delay".
+
+END
+    End of the program.
+
+RESULT ON THE LEDs
+------------------
+    State 1: 11100000
+    State 2: 11101111
+    RB7, RB6, RB5 - always "1" (LEDs on)
+    RB4           - always "0" (LED off)
+    RB3 ... RB0   - blinking, about 2.5 Hz (period 2 x 0.2 s = 0.4 s)
+
+To test the other logic instructions (point 22), only the instruction
+after the first "call Delay" is changed:
+    iorlw b'00001111'  -> 11101111  (OR sets the bits that are 1)
+    andlw b'10000000'  -> 10000000  (AND keeps only the bits that are 1)
+    xorwf / iorwf / andwf work the same way, but with a register instead of
+    a constant number (e.g. movlw b'00001111' then xorwf PORTB,1).
+
+
+==============================================================
+File: lab5_27_rrf.asm  (point 27)
+==============================================================
+
+SHORT DESCRIPTION
+-----------------
+The program writes 10000000 to port B so only RB7 is on, then shifts the
+"1" one bit to the right with rrf seven times, waiting about 0.2 s after
+each step. This makes a single lit LED "run" from RB7 down to RB0, and then
+the program starts again from RB7. Shifting a binary number right by one bit
+is the same as dividing it by 2.
+
+LINE BY LINE
+------------
+(Header comments, list, #include, __CONFIG, Var1/Var2, ORG, clrf PORTA,
+clrf PORTB, bsf STATUS,5, TRISB setup, bcf STATUS,5 - the same as in the
+xorlw program above. The title comment is "Low frequency pulse generator
+based on the rrf instruction", as required in point 27.)
+
+Start
+    Label - start of the endless loop.
+
+movlw   b'10000000'
+movwf   PORTB
+    PORTB = 10000000 -> only RB7 is on.
+
+bcf     STATUS, C
+    Clears the Carry flag (bit C of the STATUS register). rrf rotates
+    THROUGH the carry: the old value of C goes into bit 7 and bit 0 goes
+    into C. After power-up C can be 1, which would put a second "1" into
+    RB7 on the first shift. Clearing C makes sure only one LED is on at a
+    time. (This line is an extra safety step added to the manual's
+    example.)
+
+call    Delay
+    Wait about 0.2 s with RB7 on.
+
+rrf     PORTB, 1
+    "Rotate right f through carry". All bits of PORTB move one place to the
+    right, C goes into bit 7, bit 0 goes into C. ",1" = the result is stored
+    back in PORTB. 10000000 -> 01000000 (RB6 on). Bit 0 was 0, so C = 0
+    again and the next shifts also bring 0 into bit 7.
+
+call    Delay
+    Wait about 0.2 s.
+
+rrf     PORTB, 1   + call Delay     ;00100000 - RB5
+rrf     PORTB, 1   + call Delay     ;00010000 - RB4
+rrf     PORTB, 1   + call Delay     ;00001000 - RB3
+rrf     PORTB, 1   + call Delay     ;00000100 - RB2
+rrf     PORTB, 1   + call Delay     ;00000010 - RB1
+rrf     PORTB, 1   + call Delay     ;00000001 - RB0
+    The same pair is repeated six more times (seven rrf in total). Each time
+    the "1" moves one pin to the right and stays there for about 0.2 s.
+    After the seventh rrf only RB0 is on.
+
+goto    Start
+    Go back to Start: 10000000 is loaded again and the "running light"
+    starts again from RB7.
+
+Delay ... return
+    The same double delay loop subroutine as in the xorlw program
+    (256 x 256 x 3 us = about 0.2 s).
+
+END
+    End of the program.
+
+RESULT ON THE LEDs
+------------------
+Only one LED is on at a time; the light moves RB7 -> RB6 -> ... -> RB0 and
+then starts again from RB7. Each LED is on for about 0.2 s, so one full run
+across the 8 pins takes about 1.6 s.
+For the rlf version (point 23) the start value is 00000001 and every rrf is
+changed to rlf - then the light moves from RB0 to RB7 (each shift left
+multiplies the number by 2).
